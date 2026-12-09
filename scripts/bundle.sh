@@ -6,6 +6,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 mode="${1:-}"
+case "$mode" in
+    "" | --install | --release) ;;
+    *) echo "usage: $0 [--install | --release]" >&2; exit 2 ;;
+esac
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 app=target/release/Awake.app
 rm -rf "$app"

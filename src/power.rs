@@ -71,12 +71,16 @@ mod tests {
     use super::*;
     use std::process::Command;
 
+    /// Looks only at this test process's assertions, so a running Awake.app does not count.
     fn listed() -> bool {
         let out = Command::new("pmset")
             .args(["-g", "assertions"])
             .output()
             .unwrap();
-        String::from_utf8_lossy(&out.stdout).contains("Awake is keeping this Mac awake")
+        let pid = format!("pid {}(", std::process::id());
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|line| line.contains(&pid) && line.contains("Awake is keeping this Mac awake"))
     }
 
     #[test]
