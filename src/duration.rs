@@ -1,6 +1,7 @@
 use chrono::{DateTime, Duration, Local, NaiveTime, TimeZone};
 
 const MAX: Duration = Duration::days(7);
+const TOO_LONG: &str = "The longest timer is 7 days. Use \"Stay awake\" for longer.";
 
 /// Parses what the user typed into the custom dialog and returns the deadline.
 ///
@@ -17,9 +18,14 @@ pub fn parse_deadline(input: &str, now: DateTime<Local>) -> Result<DateTime<Loca
             .map_err(|_| format!("\"{input}\" is not a 24-hour time such as 18:30."))?;
         next_occurrence(time, now)?
     } else {
-        now + parse_span(&s).ok_or_else(|| {
+        let span = parse_span(&s).ok_or_else(|| {
             format!("\"{input}\" is not a duration. Use minutes (90), 1h30m or 18:30.")
-        })?
+        })?;
+        // Checked before adding, so a huge number cannot overflow the date.
+        if span > MAX {
+            return Err(TOO_LONG.into());
+        }
+        now + span
     };
 
     let span = deadline - now;
@@ -27,14 +33,14 @@ pub fn parse_deadline(input: &str, now: DateTime<Local>) -> Result<DateTime<Loca
         return Err("The duration must be longer than zero.".into());
     }
     if span > MAX {
-        return Err("The longest timer is 7 days. Use \"Indefinitely\" for longer.".into());
+        return Err(TOO_LONG.into());
     }
     Ok(deadline)
 }
 
 fn parse_span(s: &str) -> Option<Duration> {
     if s.chars().all(|c| c.is_ascii_digit()) {
-        return Some(Duration::minutes(s.parse().ok()?));
+        return Duration::try_minutes(s.parse().ok()?);
     }
 
     let mut total = Duration::zero();
@@ -47,28 +53,29 @@ fn parse_span(s: &str) -> Option<Duration> {
         }
         let n: i64 = number.parse().ok()?;
         number.clear();
-        total += match c {
-            'h' => Duration::hours(n),
-            'm' => Duration::minutes(n),
+        let part = match c {
+            'h' => Duration::try_hours(n)?,
+            'm' => Duration::try_minutes(n)?,
             _ => return None,
         };
+        total = total.checked_add(&part)?;
         seen_unit = true;
     }
     (number.is_empty() && seen_unit).then_some(total)
 }
 
 fn next_occurrence(time: NaiveTime, now: DateTime<Local>) -> Result<DateTime<Local>, String> {
-    let today = now.date_naive().and_time(time);
-    let naive = if today > now.naive_local() {
-        today
-    } else {
-        today + Duration::days(1)
-    };
-    // `earliest` resolves the hour that repeats when daylight saving time ends.
-    Local
-        .from_local_datetime(&naive)
-        .earliest()
-        .ok_or_else(|| "That time does not exist today because of a clock change.".into())
+    // Today first, then tomorrow. When clocks go back the time happens twice, and either
+    // occurrence may already have passed, so take the first one still ahead.
+    (0..=1)
+        .map(|days| now.date_naive().and_time(time) + Duration::days(days))
+        .flat_map(|naive| {
+            let local = Local.from_local_datetime(&naive);
+            [local.earliest(), local.latest()]
+        })
+        .flatten()
+        .find(|t| *t > now)
+        .ok_or_else(|| "That time does not exist because of a clock change.".into())
 }
 
 /// Remaining time in whole minutes, rounded up so "0m" never shows while time is left.
@@ -146,7 +153,19 @@ mod tests {
 
     #[test]
     fn rejects_bad_input() {
-        for bad in ["", "abc", "1x", "h", "0", "25:00", "1h30", "8d"] {
+        for bad in [
+            "",
+            "abc",
+            "1x",
+            "h",
+            "0",
+            "25:00",
+            "1h30",
+            "8d",
+            "200000000000000",
+            "100000000000h",
+            "99999999999999999999",
+        ] {
             assert!(parse_deadline(bad, now()).is_err(), "{bad:?} should fail");
         }
     }
