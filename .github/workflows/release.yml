@@ -1,0 +1,90 @@
+# Builds macOS, Linux and Windows downloads when a version tag (v1.2.3) is pushed and
+# attaches them to the GitHub release for that tag, creating the release if needed.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - run: ./scripts/bundle.sh --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: target/release/Awake-*-macos-universal.zip
+
+  linux:
+    # The oldest supported runner, so the binary runs on older glibc versions too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
+      - run: cargo install cargo-deb --locked
+      - run: cargo build --release --locked
+      - run: cargo deb --no-build
+      - name: Package tarball
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          dir="awake-${version}-linux-x86_64"
+          mkdir "$dir"
+          cp target/release/awake packaging/linux/awake.desktop packaging/linux/awake.svg README.md LICENSE "$dir/"
+          tar czf "$dir.tar.gz" "$dir"
+          # Top level, so the publish job finds every download in one flat folder.
+          cp target/debian/*.deb .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            awake_*.deb
+            awake-*-linux-x86_64.tar.gz
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $version = "$env:GITHUB_REF_NAME".TrimStart("v")
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item target/release/awake.exe dist/Awake.exe
+          Copy-Item README.md, LICENSE dist/
+          Compress-Archive -Path dist/* -DestinationPath "Awake-$version-windows-x86_64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Awake-*-windows-x86_64.zip
+
+  publish:
+    needs: [macos, linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches Cargo.toml
+        run: |
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "v$cargo_version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $cargo_version"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach downloads to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "Awake ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
