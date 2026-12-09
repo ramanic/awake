@@ -62,9 +62,13 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "awake"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "chrono",
  "core-foundation",
  "ctrlc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "tao",
  "tray-icon",
 ]
@@ -1164,6 +1168,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags",
+ "block2",
  "objc2",
  "objc2-core-foundation",
  "objc2-foundation",
@@ -1260,6 +1265,7 @@ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags",
  "block2",
+ "libc",
  "objc2",
  "objc2-core-foundation",
 ]

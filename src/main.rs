@@ -1,6 +1,6 @@
+mod appkit;
 mod dialog;
 mod duration;
-mod icon;
 mod lid;
 mod login;
 mod power;
@@ -13,8 +13,13 @@ use chrono::{DateTime, Duration, Local};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tray_icon::{TrayIcon, TrayIconBuilder};
+use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers};
+use tray_icon::menu::{
+    CheckMenuItem, IconMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
+};
+use tray_icon::{NativeIcon, TrayIcon, TrayIconBuilder};
+
+use appkit::Style;
 
 use power::{Assertion, Kind};
 
@@ -36,10 +41,12 @@ enum UserEvent {
 
 struct Items {
     status: MenuItem,
-    indefinitely: MenuItem,
+    indefinitely: IconMenuItem,
+    timed: Submenu,
     presets: Vec<(MenuItem, Duration)>,
     custom: MenuItem,
-    off: MenuItem,
+    off: IconMenuItem,
+    options: MenuItem,
     display: CheckMenuItem,
     lid: CheckMenuItem,
     login: CheckMenuItem,
@@ -48,46 +55,63 @@ struct Items {
 
 impl Items {
     fn new() -> Self {
+        let icon = |names: &[&str]| appkit::symbol(names, appkit::MENU);
+        let timed = Submenu::new("Keep awake for", true);
+        timed.set_native_icon(icon(&["timer"]));
+        let options = MenuItem::new("Options", false, None);
+        options.set_attributed_title(Some(&appkit::text(&[("Options", Style::Subtitle)])));
         Self {
-            status: MenuItem::new("Awake: off", false, None),
-            indefinitely: MenuItem::new("Keep awake indefinitely", true, None),
+            // Enabled so the headline draws in full contrast; clicking it does nothing.
+            status: MenuItem::new("Awake is off", true, None),
+            indefinitely: IconMenuItem::with_native_icon(
+                "Keep awake indefinitely",
+                true,
+                icon(&["infinity"]),
+                None,
+            ),
+            timed,
             presets: PRESETS
                 .iter()
-                .map(|&(label, mins)| {
-                    (
-                        MenuItem::new(format!("Keep awake for {label}"), true, None),
-                        Duration::minutes(mins),
-                    )
-                })
+                .map(|&(label, mins)| (MenuItem::new(label, true, None), Duration::minutes(mins)))
                 .collect(),
-            custom: MenuItem::new("Keep awake for…", true, None),
-            off: MenuItem::new("Turn off", false, None),
+            custom: MenuItem::new("Custom…", true, None),
+            off: IconMenuItem::with_native_icon("Turn off", false, icon(&["moon.zzz"]), None),
+            options,
             display: CheckMenuItem::new("Keep display on", true, false, None),
             lid: CheckMenuItem::new("Keep awake with lid closed", true, false, None),
             login: CheckMenuItem::new("Start at login", true, login::is_enabled(), None),
-            quit: MenuItem::new("Quit Awake", true, None),
+            quit: MenuItem::new(
+                "Quit Awake",
+                true,
+                Some(Accelerator::new(Modifiers::META, Code::KeyQ)),
+            ),
         }
     }
 
     fn menu(&self) -> Menu {
-        let sep = PredefinedMenuItem::separator;
-        let menu = Menu::with_items(&[&self.status, &sep(), &self.indefinitely])
-            .expect("menu can be built");
         for (item, _) in &self.presets {
-            menu.append(item).expect("menu item can be appended");
+            self.timed.append(item).expect("menu item can be appended");
         }
-        menu.append_items(&[
-            &self.custom,
+        self.timed
+            .append_items(&[&PredefinedMenuItem::separator(), &self.custom])
+            .expect("menu items can be appended");
+
+        let sep = PredefinedMenuItem::separator;
+        Menu::with_items(&[
+            &self.status,
+            &sep(),
+            &self.indefinitely,
+            &self.timed,
             &self.off,
             &sep(),
+            &self.options,
             &self.display,
             &self.lid,
             &sep(),
             &self.login,
             &self.quit,
         ])
-        .expect("menu items can be appended");
-        menu
+        .expect("menu can be built")
     }
 }
 
@@ -100,6 +124,8 @@ struct Session {
 struct App {
     proxy: EventLoopProxy<UserEvent>,
     tray: Option<TrayIcon>,
+    /// Menu bar icons for off and on.
+    icons: [NativeIcon; 2],
     items: Items,
     session: Option<Session>,
     keep_display_on: bool,
@@ -196,21 +222,26 @@ impl App {
         }
     }
 
-    fn status_text(&self) -> String {
-        let status = match self.session.as_ref().map(|s| s.deadline) {
-            None => return "Awake: off".into(),
-            Some(None) => "Awake: on indefinitely".to_string(),
-            Some(Some(d)) => format!(
-                "Awake: {}, until {}",
-                duration::long(d - Local::now()),
-                d.format("%H:%M")
+    /// Bold headline plus a grey detail line, like the status rows in Control Centre.
+    fn status_text(&self) -> (String, String) {
+        let (title, detail) = match self.session.as_ref().map(|s| s.deadline) {
+            None => ("Awake is off", "Your Mac sleeps as usual".to_string()),
+            Some(None) => ("Awake is on", "Until you turn it off".to_string()),
+            Some(Some(d)) => (
+                "Awake is on",
+                format!(
+                    "{}, until {}",
+                    duration::long(d - Local::now()),
+                    d.format("%H:%M")
+                ),
             ),
         };
-        if self.lid_applied {
-            format!("{status}, lid closed OK")
+        let detail = if self.lid_applied {
+            format!("{detail}\nSafe to close the lid")
         } else {
-            status
-        }
+            detail
+        };
+        (title.to_string(), detail)
     }
 
     fn refresh(&mut self) {
@@ -219,7 +250,7 @@ impl App {
         self.items.display.set_checked(self.keep_display_on);
         self.items.lid.set_checked(self.lid_mode);
         if let Some(tray) = &self.tray {
-            let _ = tray.set_icon_templated(Some(icon::make(active)));
+            let _ = tray.set_native_icon(Some(self.icons[usize::from(active)].clone()));
         }
         self.refresh_title(true);
     }
@@ -234,10 +265,17 @@ impl App {
             return;
         }
         if let Some(tray) = &self.tray {
-            tray.set_title(title.as_deref());
+            match &title {
+                Some(t) => tray.set_attributed_title(Some(&appkit::text(&[(t, Style::Countdown)]))),
+                None => tray.set_title(None::<&str>),
+            }
         }
         // Keeps the "Xh Ym left" line in the menu in step with the title.
-        self.items.status.set_text(self.status_text());
+        let (headline, detail) = self.status_text();
+        self.items.status.set_attributed_title(Some(&appkit::text(&[
+            (&format!("{headline}\n"), Style::Title),
+            (&detail, Style::Subtitle),
+        ])));
         self.last_title = title;
     }
 
@@ -320,6 +358,10 @@ fn main() {
     let mut app = App {
         proxy: event_loop.create_proxy(),
         tray: None,
+        icons: [
+            appkit::symbol(&["moon.zzz", "moon"], appkit::BAR).expect("SF Symbol exists"),
+            appkit::symbol(&["sun.max.fill", "sun.max"], appkit::BAR).expect("SF Symbol exists"),
+        ],
         items: Items::new(),
         session: None,
         keep_display_on: false,
@@ -335,7 +377,7 @@ fn main() {
                 app.tray = Some(
                     TrayIconBuilder::new()
                         .with_menu(Box::new(app.items.menu()))
-                        .with_icon_templated(icon::make(false))
+                        .with_native_icon(app.icons[0].clone())
                         .with_tooltip("Awake")
                         .build()
                         .expect("tray icon can be created"),

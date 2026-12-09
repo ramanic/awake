@@ -6,9 +6,13 @@ description = "Menu bar app that keeps your Mac awake, with timers and lid-close
 license = "MIT"
 
 [dependencies]
+block2 = "0.6"
 chrono = "0.4.45"
 core-foundation = "0.10.1"
 ctrlc = { version = "3.5.4", features = ["termination"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSImage", "NSFont", "NSFontDescriptor", "NSColor", "NSAttributedString", "block2"] }
+objc2-foundation = { version = "0.3.2", features = ["NSString", "NSAttributedString", "NSDictionary", "NSGeometry"] }
 tao = "0.38.0"
 tray-icon = "0.28.0"
 
