@@ -16,7 +16,7 @@ The menu bar shows a moon when Awake is off and a sun with the time left when it
 - The display may sleep while the system stays awake. Tick "Keep display on" to keep the screen lit as well.
 - Lid-closed mode keeps the Mac running with the lid shut, including on battery.
 - Start at login.
-- Uses no CPU while idle. If Awake crashes, macOS lets the Mac sleep again by itself.
+- Uses no CPU while idle. If Awake crashes in normal mode, macOS lets the Mac sleep again by itself.
 
 ## Install
 
@@ -34,7 +34,7 @@ Awake has no Dock icon. Look for the moon in the menu bar. On a MacBook with a n
 
 macOS sleeps when you close the lid on battery, whatever apps ask for. Lid-closed mode gets around this by running `pmset -a disablesleep 1` while Awake is on, and `pmset -a disablesleep 0` when it turns off.
 
-`pmset` needs administrator rights. The first time you tick "Stay awake with lid closed", macOS asks for your password once, and Awake installs `/etc/sudoers.d/awake`. That file allows exactly these two commands without a password:
+`pmset` needs administrator rights. The first time you tick "Stay awake with lid closed", macOS asks for your password once, and Awake installs `/etc/sudoers.d/awake-<your user name>`. That file allows exactly these two commands without a password:
 
 ```
 <you> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0
@@ -44,7 +44,7 @@ Awake needs this rule because a timer can end while the lid is closed, when nobo
 
 Sleep comes back on when you turn Awake off, when the timer ends, when you quit, and when Awake receives `SIGTERM` or `SIGINT`. If Awake is force-killed while the mode is on, the next launch turns sleep back on. A Mac in a bag with the lid shut and sleep disabled can get hot.
 
-To remove the permission, run `sudo rm /etc/sudoers.d/awake`. If sleep ever stays disabled, run `sudo pmset -a disablesleep 0`. `pmset -g | grep SleepDisabled` shows the current value.
+To remove the permission, run `sudo rm /etc/sudoers.d/awake-$USER`. If sleep ever stays disabled, run `sudo pmset -a disablesleep 0`. `pmset -g | grep SleepDisabled` shows the current value.
 
 ## How it works
 
@@ -52,7 +52,13 @@ Awake takes an IOKit power assertion, `PreventUserIdleSystemSleep` or `PreventUs
 
 ## Build from source
 
-You need Rust (`rustup`) and the Xcode command line tools.
+You need Rust (`rustup`) and the Xcode command line tools. The universal release build also needs both macOS targets:
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+```
+
+Then:
 
 ```sh
 ./scripts/bundle.sh --install    # builds Awake.app and copies it to ~/Applications

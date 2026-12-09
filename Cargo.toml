@@ -1,6 +1,6 @@
 [package]
 name = "awake"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Menu bar app that keeps your Mac awake, with timers and lid-closed mode"
 license = "MIT"
