@@ -1,0 +1,18 @@
+[package]
+name = "awake"
+version = "0.1.0"
+edition = "2024"
+description = "Menu bar app that keeps your Mac awake, with timers and lid-closed mode"
+license = "MIT"
+
+[dependencies]
+chrono = "0.4.45"
+core-foundation = "0.10.1"
+ctrlc = { version = "3.5.4", features = ["termination"] }
+tao = "0.38.0"
+tray-icon = "0.28.0"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
