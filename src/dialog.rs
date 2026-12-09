@@ -29,7 +29,14 @@ pub fn notify(title: &str, message: &str) {
     )]);
 }
 
+/// Shows a warning without blocking the caller, so the menu and timers keep running.
 pub fn alert(message: &str) {
+    let message = message.to_string();
+    std::thread::spawn(move || alert_and_wait(&message));
+}
+
+/// Shows a warning and returns when the user closes it.
+pub fn alert_and_wait(message: &str) {
     let _ = osascript(&[
         "activate".into(),
         format!(

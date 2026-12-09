@@ -5,6 +5,8 @@ mod lid;
 mod login;
 mod power;
 
+use std::fs::{self, File};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration as StdDuration, Instant};
@@ -132,6 +134,8 @@ struct App {
     /// The user's choice. It only takes effect while a session is running.
     lid_mode: bool,
     lid_applied: bool,
+    /// An admin prompt for the lid-closed permission is open.
+    lid_prompt_open: bool,
     last_title: Option<String>,
 }
 
@@ -162,17 +166,24 @@ impl App {
     }
 
     fn set_keep_display_on(&mut self, on: bool) {
-        self.keep_display_on = on;
         if let Some(deadline) = self.session.as_ref().map(|s| s.deadline) {
             // Take the new assertion before the old one drops so there is no gap.
             let kind = if on { Kind::Display } else { Kind::System };
-            if let Ok(assertion) = Assertion::new(kind) {
-                self.session = Some(Session {
-                    deadline,
-                    _assertion: assertion,
-                });
+            match Assertion::new(kind) {
+                Ok(assertion) => {
+                    self.session = Some(Session {
+                        deadline,
+                        _assertion: assertion,
+                    })
+                }
+                Err(e) => {
+                    dialog::alert(&format!("Could not change the display setting: {e}"));
+                    self.refresh();
+                    return;
+                }
             }
         }
+        self.keep_display_on = on;
         self.refresh();
     }
 
@@ -180,6 +191,10 @@ impl App {
         if on && !lid::is_permitted() {
             // Leave it unchecked until the admin prompt succeeds.
             self.items.lid.set_checked(false);
+            if self.lid_prompt_open {
+                return;
+            }
+            self.lid_prompt_open = true;
             let proxy = self.proxy.clone();
             thread::spawn(move || {
                 let _ = proxy.send_event(UserEvent::LidPermission(lid::install_permission()));
@@ -189,6 +204,26 @@ impl App {
         self.lid_mode = on;
         self.sync_lid();
         self.refresh();
+    }
+
+    fn lid_permission_done(&mut self, result: Result<(), String>) {
+        self.lid_prompt_open = false;
+        match result {
+            // Checked again rather than going back through set_lid_mode, which would reopen
+            // the prompt forever if sudo still refuses.
+            Ok(()) if lid::is_permitted() => {
+                self.lid_mode = true;
+                self.sync_lid();
+                self.refresh();
+            }
+            Ok(()) => dialog::alert(
+                "The permission was installed, but sudo still asks for a password for pmset. \
+                 Check that /etc/sudoers includes /private/etc/sudoers.d.",
+            ),
+            // An empty message or -128 means the user pressed Cancel.
+            Err(e) if e.is_empty() || e.contains("-128") => {}
+            Err(e) => dialog::alert(&format!("Lid-closed setup failed: {e}")),
+        }
     }
 
     fn sync_lid(&mut self) {
@@ -239,10 +274,11 @@ impl App {
                 ),
             ),
         };
-        let detail = if self.lid_applied {
-            format!("{detail}\nSafe to close the lid")
-        } else {
-            detail
+        let detail = match (self.lid_applied, self.session.is_some()) {
+            (true, true) => format!("{detail}\nSafe to close the lid"),
+            // Turning sleep back on failed; unticking lid-closed mode retries it.
+            (true, false) => "Sleep is still disabled.\nUntick lid-closed mode to retry.".into(),
+            _ => detail,
         };
         (title.to_string(), detail)
     }
@@ -294,7 +330,7 @@ impl App {
                         return;
                     }
                     Err(e) => {
-                        dialog::alert(&e);
+                        dialog::alert_and_wait(&e);
                         default = input;
                     }
                 }
@@ -336,8 +372,30 @@ impl App {
     }
 }
 
+/// Where Awake keeps its lock and crash marker.
+pub fn support_dir() -> PathBuf {
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    PathBuf::from(home).join("Library/Application Support/Awake")
+}
+
+/// Holds an exclusive lock for the life of the process. A second copy, for example one opened
+/// from Finder while the login item already runs, must not undo the first one's lid-closed mode.
+fn single_instance_lock() -> Result<Option<File>, ()> {
+    let dir = support_dir();
+    let Ok(file) = fs::create_dir_all(&dir).and_then(|_| File::create(dir.join("awake.lock")))
+    else {
+        // Without a writable support folder there is nothing to lock; run anyway.
+        return Ok(None);
+    };
+    file.try_lock().map(|_| Some(file)).map_err(|_| ())
+}
+
 fn main() {
+    let Ok(_lock) = single_instance_lock() else {
+        return;
+    };
     lid::recover_after_crash();
+    login::refresh_path();
 
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     event_loop.set_activation_policy(ActivationPolicy::Accessory);
@@ -370,6 +428,7 @@ fn main() {
         keep_display_on: false,
         lid_mode: false,
         lid_applied: false,
+        lid_prompt_open: false,
         last_title: None,
     };
 
@@ -389,12 +448,7 @@ fn main() {
             }
             Event::UserEvent(UserEvent::Menu(e)) => app.handle_menu(e, control_flow),
             Event::UserEvent(UserEvent::CustomDeadline(d)) => app.start(Some(d)),
-            Event::UserEvent(UserEvent::LidPermission(result)) => match result {
-                Ok(()) => app.set_lid_mode(true),
-                // An empty message or -128 means the user pressed Cancel.
-                Err(e) if e.is_empty() || e.contains("-128") => {}
-                Err(e) => dialog::alert(&format!("Lid-closed setup failed: {e}")),
-            },
+            Event::UserEvent(UserEvent::LidPermission(result)) => app.lid_permission_done(result),
             Event::UserEvent(UserEvent::Quit) => app.quit(control_flow),
             Event::LoopDestroyed => app.stop(),
             _ => {}

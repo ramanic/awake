@@ -14,6 +14,16 @@ pub fn is_enabled() -> bool {
     plist_path().exists()
 }
 
+/// Points the login item at this copy of the app, in case it moved since the box was ticked.
+/// Skipped when macOS runs the app from a temporary translocated path.
+pub fn refresh_path() {
+    let translocated = std::env::current_exe()
+        .is_ok_and(|exe| exe.to_string_lossy().contains("/AppTranslocation/"));
+    if is_enabled() && !translocated {
+        let _ = set_enabled(true);
+    }
+}
+
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let path = plist_path();
     if !enabled {
