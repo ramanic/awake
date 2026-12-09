@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Awake
+Comment=Keep the computer awake
+Exec=awake
+Icon=awake
+Terminal=false
+Categories=Utility;
+Keywords=sleep;caffeine;suspend;awake;

@@ -10,7 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use crate::dialog;
+use super::dialog;
 
 const PMSET: &str = "/usr/bin/pmset";
 
@@ -121,5 +121,5 @@ pub fn recover_after_crash() {
 }
 
 fn marker_path() -> PathBuf {
-    crate::support_dir().join("lid-closed-active")
+    super::support_dir().join("lid-closed-active")
 }

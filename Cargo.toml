@@ -1,22 +1,51 @@
 [package]
 name = "awake"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
-description = "Menu bar app that keeps your Mac awake, with timers and lid-closed mode"
+description = "Tray app that keeps your computer awake, with timers and lid-closed mode"
 license = "MIT"
+repository = "https://github.com/ramanic/awake"
+readme = "README.md"
 
 [dependencies]
-block2 = "0.6"
 chrono = "0.4.45"
-core-foundation = "0.10.1"
 ctrlc = { version = "3.5.4", features = ["termination"] }
+tao = "0.38.0"
+tray-icon = "0.28.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+core-foundation = "0.10.1"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSImage", "NSFont", "NSFontDescriptor", "NSColor", "NSAttributedString", "block2"] }
 objc2-foundation = { version = "0.3.2", features = ["NSString", "NSAttributedString", "NSDictionary", "NSGeometry"] }
-tao = "0.38.0"
-tray-icon = "0.28.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tinyfiledialogs = "3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+notify-rust = { version = "4", default-features = false }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Power", "Win32_System_Threading", "Win32_System_SystemServices"] }
 
 [profile.release]
 lto = true
 strip = true
 codegen-units = 1
+
+# Debian package, built with `cargo deb`. The tray library loads AppIndicator at run time,
+# so that dependency is listed by hand; $auto covers the libraries linked at build time.
+[package.metadata.deb]
+maintainer = "ramanic <40167289+ramanic@users.noreply.github.com>"
+copyright = "2026, ramanic"
+section = "utils"
+extended-description = "Awake sits in the system tray and keeps the computer from sleeping, so long jobs such as coding agents, builds and downloads keep running. Timers, an option to keep the display on, lid-closed mode and start at login."
+depends = "$auto, libayatana-appindicator3-1 | libappindicator3-1, zenity | kdialog"
+assets = [
+    ["target/release/awake", "usr/bin/", "755"],
+    ["packaging/linux/awake.desktop", "usr/share/applications/", "644"],
+    ["packaging/linux/awake.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["README.md", "usr/share/doc/awake/", "644"],
+]

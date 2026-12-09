@@ -4,6 +4,8 @@
 use core_foundation::base::TCFType;
 use core_foundation::string::{CFString, CFStringRef};
 
+use crate::platform::Kind;
+
 type IOPMAssertionID = u32;
 type IOReturn = i32;
 
@@ -19,14 +21,6 @@ unsafe extern "C" {
         id: *mut IOPMAssertionID,
     ) -> IOReturn;
     fn IOPMAssertionRelease(id: IOPMAssertionID) -> IOReturn;
-}
-
-#[derive(Clone, Copy)]
-pub enum Kind {
-    /// The system stays awake; the display may still sleep.
-    System,
-    /// The display stays on, which also keeps the system awake.
-    Display,
 }
 
 /// Held for as long as the Mac should stay awake. Dropping it releases the assertion.

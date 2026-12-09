@@ -1,12 +1,10 @@
-mod appkit;
-mod dialog;
+// No console window on Windows.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod duration;
-mod lid;
-mod login;
-mod power;
+mod platform;
 
 use std::fs::{self, File};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration as StdDuration, Instant};
@@ -14,16 +12,13 @@ use std::time::{Duration as StdDuration, Instant};
 use chrono::{DateTime, Duration, Local};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-use tray_icon::menu::accelerator::{Accelerator, Code, Modifiers};
 use tray_icon::menu::{
     CheckMenuItem, IconMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
 };
-use tray_icon::{NativeIcon, TrayIcon, TrayIconBuilder};
+use tray_icon::{TrayIcon, TrayIconBuilder};
 
-use appkit::Style;
-
-use power::{Assertion, Kind};
+use platform::power::Assertion;
+use platform::{Kind, dialog, lid, login, support_dir, ui};
 
 const PRESETS: [(&str, i64); 6] = [
     ("15 minutes", 15),
@@ -57,11 +52,11 @@ struct Items {
 
 impl Items {
     fn new() -> Self {
-        let icon = |names: &[&str]| appkit::symbol(names, appkit::MENU);
+        let icon = ui::menu_icon;
         let timed = Submenu::new("Stay awake for", true);
         timed.set_native_icon(icon(&["timer"]));
         let options = MenuItem::new("Options", false, None);
-        options.set_attributed_title(Some(&appkit::text(&[("Options", Style::Subtitle)])));
+        ui::set_header(&options, "Options");
         Self {
             // Enabled so the headline draws in full contrast; clicking it does nothing.
             status: MenuItem::new("Sleep allowed", true, None),
@@ -82,11 +77,7 @@ impl Items {
             display: CheckMenuItem::new("Keep display on", true, false, None),
             lid: CheckMenuItem::new("Stay awake with lid closed", true, false, None),
             login: CheckMenuItem::new("Start at login", true, login::is_enabled(), None),
-            quit: MenuItem::new(
-                "Quit Awake",
-                true,
-                Some(Accelerator::new(Modifiers::META, Code::KeyQ)),
-            ),
+            quit: MenuItem::new("Quit Awake", true, ui::quit_accelerator()),
         }
     }
 
@@ -126,8 +117,7 @@ struct Session {
 struct App {
     proxy: EventLoopProxy<UserEvent>,
     tray: Option<TrayIcon>,
-    /// Menu bar icons for off and on.
-    icons: [NativeIcon; 2],
+    icons: ui::Icons,
     items: Items,
     session: Option<Session>,
     keep_display_on: bool,
@@ -257,7 +247,7 @@ impl App {
         }
     }
 
-    /// Bold headline plus a grey detail line, like the status rows in Control Centre.
+    /// Headline plus a detail line.
     fn status_text(&self) -> (String, String) {
         let (title, detail) = match self.session.as_ref().map(|s| s.deadline) {
             None => (
@@ -289,7 +279,7 @@ impl App {
         self.items.display.set_checked(self.keep_display_on);
         self.items.lid.set_checked(self.lid_mode);
         if let Some(tray) = &self.tray {
-            let _ = tray.set_native_icon(Some(self.icons[usize::from(active)].clone()));
+            self.icons.show(tray, active);
         }
         self.refresh_title(true);
     }
@@ -304,17 +294,11 @@ impl App {
             return;
         }
         if let Some(tray) = &self.tray {
-            match &title {
-                Some(t) => tray.set_attributed_title(Some(&appkit::text(&[(t, Style::Countdown)]))),
-                None => tray.set_title(None::<&str>),
-            }
+            ui::set_countdown(tray, title.as_deref());
         }
         // Keeps the "Xh Ym left" line in the menu in step with the title.
         let (headline, detail) = self.status_text();
-        self.items.status.set_attributed_title(Some(&appkit::text(&[
-            (&format!("{headline}\n"), Style::Title),
-            (&detail, Style::Subtitle),
-        ])));
+        ui::set_status(&self.items.status, &headline, &detail);
         self.last_title = title;
     }
 
@@ -372,12 +356,6 @@ impl App {
     }
 }
 
-/// Where Awake keeps its lock and crash marker.
-pub fn support_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    PathBuf::from(home).join("Library/Application Support/Awake")
-}
-
 /// Holds an exclusive lock for the life of the process. A second copy, for example one opened
 /// from Finder while the login item already runs, must not undo the first one's lid-closed mode.
 fn single_instance_lock() -> Result<Option<File>, ()> {
@@ -398,7 +376,7 @@ fn main() {
     login::refresh_path();
 
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    event_loop.set_activation_policy(ActivationPolicy::Accessory);
+    ui::prepare(&mut event_loop);
 
     // The menu callback runs on another thread; the Mutex makes the proxy Sync.
     let menu_proxy = Mutex::new(event_loop.create_proxy());
@@ -419,10 +397,7 @@ fn main() {
     let mut app = App {
         proxy: event_loop.create_proxy(),
         tray: None,
-        icons: [
-            appkit::symbol(&["moon.zzz", "moon"], appkit::BAR).expect("SF Symbol exists"),
-            appkit::symbol(&["sun.max.fill", "sun.max"], appkit::BAR).expect("SF Symbol exists"),
-        ],
+        icons: ui::Icons::new(),
         items: Items::new(),
         session: None,
         keep_display_on: false,
@@ -437,9 +412,9 @@ fn main() {
             // macOS needs the tray icon to be created after the event loop starts.
             Event::NewEvents(StartCause::Init) => {
                 app.tray = Some(
-                    TrayIconBuilder::new()
+                    app.icons
+                        .builder(TrayIconBuilder::new())
                         .with_menu(Box::new(app.items.menu()))
-                        .with_native_icon(app.icons[0].clone())
                         .with_tooltip("Awake")
                         .build()
                         .expect("tray icon can be created"),
