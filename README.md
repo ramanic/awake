@@ -48,15 +48,7 @@ To remove the permission, run `sudo rm /etc/sudoers.d/awake`. If sleep ever stay
 
 ## How it works
 
-Awake takes an IOKit power assertion, `PreventUserIdleSystemSleep` or `PreventUserIdleDisplaySleep` when "Keep display on" is ticked. This is the same mechanism the built-in `caffeinate` command uses. macOS releases the assertion when the process exits. `pmset -g assertions` lists it while it is active.
-
-For one-off jobs in a terminal, `caffeinate` does the same thing as Awake's normal mode:
-
-```sh
-caffeinate -i -t 7200        # 2 hours
-caffeinate -i -w <pid>       # until a process exits
-caffeinate -i claude ...     # for as long as a command runs
-```
+Awake takes an IOKit power assertion, `PreventUserIdleSystemSleep` or `PreventUserIdleDisplaySleep` when "Keep display on" is ticked. macOS releases the assertion when the process exits. `pmset -g assertions` lists it while it is active.
 
 ## Build from source
 
