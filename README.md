@@ -3,14 +3,14 @@
 Awake keeps your Mac from sleeping, so coding agents, builds, downloads and other long jobs keep running. It sits in the menu bar, runs timers, and can keep the Mac awake with the lid closed. It is a free, open-source alternative to apps like Amphetamine, written in Rust, with a 1 MB download.
 
 <p align="center">
-  <img src="docs/menu.png" alt="The Awake menu with a 2 hour timer running" width="290">
+  <img src="docs/menu.png" alt="The Awake menu with a 2 hour timer running" width="284">
 </p>
 
 The menu bar shows a moon when Awake is off and a sun with the time left when it is on: <img src="docs/menubar.png" alt="Sun icon with 2:00 left" height="20">
 
 ## Features
 
-- Keep awake indefinitely, or for 15 minutes, 30 minutes, or 1, 2, 4 or 8 hours.
+- Stay awake indefinitely, or for 15 minutes, 30 minutes, or 1, 2, 4 or 8 hours.
 - Custom timers accept minutes (`90`), hours and minutes (`1h30m`) or a clock time (`18:30`).
 - The time left shows next to the icon, and a notification appears when the timer ends.
 - The display may sleep while the system stays awake. Tick "Keep display on" to keep the screen lit as well.
@@ -34,7 +34,7 @@ Awake has no Dock icon. Look for the moon in the menu bar. On a MacBook with a n
 
 macOS sleeps when you close the lid on battery, whatever apps ask for. Lid-closed mode gets around this by running `pmset -a disablesleep 1` while Awake is on, and `pmset -a disablesleep 0` when it turns off.
 
-`pmset` needs administrator rights. The first time you tick "Keep awake with lid closed", macOS asks for your password once, and Awake installs `/etc/sudoers.d/awake`. That file allows exactly these two commands without a password:
+`pmset` needs administrator rights. The first time you tick "Stay awake with lid closed", macOS asks for your password once, and Awake installs `/etc/sudoers.d/awake`. That file allows exactly these two commands without a password:
 
 ```
 <you> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0

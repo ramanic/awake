@@ -56,15 +56,15 @@ struct Items {
 impl Items {
     fn new() -> Self {
         let icon = |names: &[&str]| appkit::symbol(names, appkit::MENU);
-        let timed = Submenu::new("Keep awake for", true);
+        let timed = Submenu::new("Stay awake for", true);
         timed.set_native_icon(icon(&["timer"]));
         let options = MenuItem::new("Options", false, None);
         options.set_attributed_title(Some(&appkit::text(&[("Options", Style::Subtitle)])));
         Self {
             // Enabled so the headline draws in full contrast; clicking it does nothing.
-            status: MenuItem::new("Awake is off", true, None),
+            status: MenuItem::new("Sleep allowed", true, None),
             indefinitely: IconMenuItem::with_native_icon(
-                "Keep awake indefinitely",
+                "Stay awake",
                 true,
                 icon(&["infinity"]),
                 None,
@@ -75,10 +75,10 @@ impl Items {
                 .map(|&(label, mins)| (MenuItem::new(label, true, None), Duration::minutes(mins)))
                 .collect(),
             custom: MenuItem::new("Custom…", true, None),
-            off: IconMenuItem::with_native_icon("Turn off", false, icon(&["moon.zzz"]), None),
+            off: IconMenuItem::with_native_icon("Let it sleep", false, icon(&["moon.zzz"]), None),
             options,
             display: CheckMenuItem::new("Keep display on", true, false, None),
-            lid: CheckMenuItem::new("Keep awake with lid closed", true, false, None),
+            lid: CheckMenuItem::new("Stay awake with lid closed", true, false, None),
             login: CheckMenuItem::new("Start at login", true, login::is_enabled(), None),
             quit: MenuItem::new(
                 "Quit Awake",
@@ -225,10 +225,13 @@ impl App {
     /// Bold headline plus a grey detail line, like the status rows in Control Centre.
     fn status_text(&self) -> (String, String) {
         let (title, detail) = match self.session.as_ref().map(|s| s.deadline) {
-            None => ("Awake is off", "Your Mac sleeps as usual".to_string()),
-            Some(None) => ("Awake is on", "Until you turn it off".to_string()),
+            None => (
+                "Sleep allowed",
+                "Your Mac sleeps when it's idle".to_string(),
+            ),
+            Some(None) => ("Staying awake", "Until you turn it off".to_string()),
             Some(Some(d)) => (
-                "Awake is on",
+                "Staying awake",
                 format!(
                     "{}, until {}",
                     duration::long(d - Local::now()),
@@ -283,7 +286,7 @@ impl App {
         let proxy = self.proxy.clone();
         thread::spawn(move || {
             let mut default = "1h".to_string();
-            let prompt = "Keep awake for how long?\n\nExamples: 90 (minutes), 1h30m, or a time such as 18:30.";
+            let prompt = "Stay awake for how long?\n\nExamples: 90 (minutes), 1h30m, or a time such as 18:30.";
             while let Some(input) = dialog::ask(prompt, &default) {
                 match duration::parse_deadline(&input, Local::now()) {
                     Ok(deadline) => {
